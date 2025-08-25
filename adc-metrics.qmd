@@ -1,0 +1,132 @@
+---
+title: "adc-metrics"
+format: html
+editor: visual
+---
+
+## ADC Site Visit metrics
+
+```{r}
+library(dplyr)
+library(readr)
+library(tidyr)
+library(ggplot2)
+library(scales)
+library(viridis)
+```
+
+## Citations synopsis
+
+```{r}
+citations <- readr::read_csv('citations-2024-12-20.csv', skip=1) %>% 
+    mutate(cite_year = lubridate::ymd(year_of_publishing, truncated = 2)) %>% 
+    select(-year_of_publishing) %>% 
+    rename(data_pub_date = datepublished)
+glimpse(citations)
+```
+
+```{r}
+#' Theme function for plots
+#'
+#' @param font_size (integer) Base size for font
+#' @export
+#'
+#' @return ggplot theme object
+#' @import ggplot2
+
+plot_theme_adc <- function(font_size = 12) {
+    stroke_primary = "#1D244F"
+    stroke_secondary = "gray"
+    fill_primary = "#03394d"
+    theme_bw(base_size=font_size,base_family="Helvetica") +
+        theme(
+            geom=element_geom(ink=fill_primary, accent=fill_primary, linewidth = 2, fontsize = font_size, paper="white"),
+            plot.title=element_text(face="bold",margin=margin(10,0,10,0)),
+            plot.subtitle = element_text(margin=margin(0,0,10,0),color=stroke_primary),
+            axis.text.x = element_text(angle=50, vjust=0.5, color=stroke_primary),
+            axis.text.y = element_text(color=stroke_primary),
+            axis.title.x = element_text(color=stroke_primary,vjust=-.5),
+            axis.title.y = element_text(color=stroke_primary,angle=90,vjust=.5),
+            axis.line = element_line(color=stroke_primary),
+            panel.grid.major = element_line(colour = stroke_secondary, linewidth = 0.01),
+            panel.grid.minor = element_line(colour = stroke_secondary, linewidth = 0.04)
+            #panel.border = element_line(colour = stroke_primary)
+        )
+}
+
+citations_by_target <- citations %>% 
+    group_by(target_id) %>% 
+    summarize(num_citations=n()) %>% 
+    #mutate(num_citations=if_else(num_citations==1, num_citations+1, num_citations))
+    mutate(num_citations=num_citations)
+
+citation_counts <- citations_by_target %>% 
+    group_by(num_citations) %>% 
+    summarize(count=n())
+
+ggplot(citation_counts, mapping=aes(x=num_citations,y=count)) +
+    geom_col() +
+    scale_y_continuous() +
+    scale_x_continuous() +
+    labs(x="Number of citations", y="Numnber of Datasets",
+        title="Frequency of Dataset Citations") +
+    geom_text(x=37, y=500, label=paste("Max Citations:", max(citation_counts$num_citations))) +
+    geom_text(x=37.5, y=440, label=paste("> 5 Citations:", 
+        sum(citation_counts$count[which(citation_counts$num_citations>5)]) )) +
+    plot_theme_adc(font_size = 16)
+```
+
+# Data growth through year 15
+
+```{r}
+# Package counts
+pkg_y8 <- 7686                                    # Packages in y8
+rates_pkg <- c(.04, .04, .04, .04, .04, .04, .04) # Growth rate Y9-Y15
+pkg_compounded <- pkg_y8 * cumprod(1 + rates_pkg) # Compounded at 4% per year
+pkg_compounded
+```
+
+```{r}
+# Data volume growth
+vol_y8 <- 139.6                    # Current archive in TB
+vol_y4_newman <- 250               # Add Newman data in TB
+vol_y9 = vol_y8 + vol_y4_newman   # Total y9 data volume
+
+rates = c(.25, .25, .25, .25, .25, .25)      # Growth rate Y10-Y15
+vol_compounded <- vol_y9 * cumprod(1 + rates) # Compounded at 25% per year
+vol_replicated <- vol_compounded*3            # Assume 3 copies for replicated backup
+vol_replicated
+```
+
+```{r}
+# What if we just got 2 Newman-size datasets per year?
+vol_alt <- sum(250 * c(2, 2, 2, 2, 2, 2))
+vol_alt_replicated <- vol_alt*3
+print(paste("Raw:", vol_alt, "TB, Replicated:", vol_alt_replicated, "TB"))
+```
+
+```{r}
+# What if we got an increasing number of Newman-size datasets?
+vol_alt <- sum(250 * c(1, 2, 4, 4, 4, 4))
+vol_alt_replicated <- vol_alt*3
+print(paste("Raw:", vol_alt, "TB, Replicated:", vol_alt_replicated, "TB"))
+```
+
+
+```{r}
+# Package counts based on current compound growth rate (unrealistic)
+options(scipen = 10)
+num_y8 <- 50000000                                         # Y8 total files
+rates_num <- c(2.25, 2.25, 2.25, 2.25, 2.25, 2.25, 2.25)   # Growth rate Y9-Y15
+num_compounded <- num_y8  * cumprod(1 + rates_num)         # Compounded at 225% per year
+num_compounded
+```
+
+We also need to include storage for data systems and operations, which is currently about 1500 TB. Let's assume that will require 2000 TB to build and maintain processing cluster systems.
+
+At the **end of Year 15**, assuming the same growth rates we've seen through the end of year 9, we will need to store:
+
+- **`{r} round(pkg_compounded[length(pkg_compounded)], 0)`** data packages
+- **`{r} round(vol_replicated[length(vol_replicated)]/1000, 1)` - `{r} round(vol_alt_replicated/1000, 1)` PB** replicated data storage
+- **2 PB** systems storage
+- **`{r} round(num_compounded[length(num_compounded)]/(10^9), 0)` billion** files (unreplicated)
